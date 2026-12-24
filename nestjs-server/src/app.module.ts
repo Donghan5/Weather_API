@@ -5,16 +5,9 @@ import { WeatherModule } from './weather/weather.module';
 
 @Module({
 	imports: [
-		// Setting up environment variables
-		ConfigModule.forRoot({
-			isGlobal: true,
-			envFilePath: `.env`,
-		}),
-	
-		// Redis Modules
+		// The .env file is in the repository root, shared with the Go server.
+		ConfigModule.forRoot({ isGlobal: true, envFilePath: '../../.env' }),
 		RedisModule,
-
-		// Weather Module
 		WeatherModule,
 	],
 })

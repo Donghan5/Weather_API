@@ -1,52 +1,56 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { WeatherService } from '../weather/weather.service';
+import { InternalServerErrorException, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import axios from 'axios';
+import { REDIS_CLIENT } from '../redis/redis.module';
+import { WeatherService } from '../weather/weather.service';
 
-const mockRedisClient = {
-	get: jest.fn(),
-	set: jest.fn(),
+const PARIS = { city: 'Paris', temp: 20 };
+const SETTINGS: Record<string, string> = {
+	WEATHER_API_KEY: 'test-api-key',
+	WEATHER_API_BASE_URL: 'http://api.weather.com',
 };
-
-const mockConfigService = {
-	get: jest.fn((key) => {
-		if (key === 'WEATHER_API_KEY') return 'test-api-key';
-		if (key === 'WEATHER_API_BASE_URL') return 'http://api.weather.com';
-		return null;
-	}),
-};
-
 
 describe('WeatherService', () => {
+	const redis = { get: jest.fn(), set: jest.fn() };
+	const request = jest.spyOn(axios, 'get');
 	let service: WeatherService;
 
 	beforeEach(async () => {
-		const module: TestingModule = await Test.createTestingModule({
+		jest.resetAllMocks();
+		Logger.overrideLogger(false);
+		const module = await Test.createTestingModule({
 			providers: [
 				WeatherService,
-				{ provide: 'REDIS_CLIENT', useValue: mockRedisClient },
-				{ provide: ConfigService, useValue: mockConfigService },
+				{ provide: REDIS_CLIENT, useValue: redis },
+				{ provide: ConfigService, useValue: { get: (name: string) => SETTINGS[name] } },
 			],
 		}).compile();
-
-		service = module.get<WeatherService>(WeatherService);
+		service = module.get(WeatherService);
 	});
 
-	it('should be defined', () => {
-		expect(service).toBeDefined();
+	it('returns cached data without calling the API', async () => {
+		redis.get.mockResolvedValue(JSON.stringify(PARIS));
+
+		expect(await service.getWeather('Paris')).toEqual(PARIS);
+		expect(redis.get).toHaveBeenCalledWith('weather:paris');
+		expect(request).not.toHaveBeenCalled();
 	});
 
-	it('if cached data exists, should return cached weather data without calling API', async() => {
-		mockRedisClient.get.mockResolvedValue(JSON.stringify({
-			city: 'Paris',
-			temp: 20
-		}));
+	it('fetches missing data and caches it for 12 hours', async () => {
+		redis.get.mockResolvedValue(null);
+		request.mockResolvedValue({ data: PARIS });
 
-		const result = await service.getWeather('Paris');
+		expect(await service.getWeather('../New York')).toEqual(PARIS);
+		expect(request.mock.calls[0][0]).toBe('http://api.weather.com/..%2FNew%20York');
+		expect(redis.set).toHaveBeenCalledWith('weather:../new york', JSON.stringify(PARIS), 'EX', 43200);
+	});
 
-		expect(result).toEqual({
-			city: 'Paris',
-			temp: 20
-		});
-		expect(mockRedisClient.get).toHaveBeenCalledWith('weather:paris');
+	it('does not cache a failed request', async () => {
+		redis.get.mockResolvedValue(null);
+		request.mockRejectedValue(new Error('Request failed with status code 429'));
+
+		await expect(service.getWeather('Paris')).rejects.toThrow(InternalServerErrorException);
+		expect(redis.set).not.toHaveBeenCalled();
 	});
 });

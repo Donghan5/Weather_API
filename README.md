@@ -25,25 +25,24 @@ This project was designed to demonstrate and compare how identical business logi
 | **Backend 1** | NestJS (Node.js framework) |
 | **Backend 2** | Go (Fiber framework) |
 | **Database** | Redis (Dockerized) |
-| **External API** | WeatherAPI (or compatible provider) |
+| **External API** | [Visual Crossing](https://www.visualcrossing.com/weather-api) |
 
 ## 📂 Project Structure
 
 ```bash
 Weather_API/
 ├── .env.example           # Environment variables example
-├── excute_redis.sh        # Script to start Redis Docker container
-├── nestjs-server/         # NestJS Implementation source code
-│   ├── src/
-│   │   ├── weather/       # Weather Logic (Controller/Service)
-│   │   └── redis/         # Redis Module
-│   └── ...
-└── go-server/             # Go Implementation source code
-    ├── src/
-    │   ├── main.go        # Entry point & Routes
-    │   ├── service.go     # Business Logic
-    │   └── models.go      # Data Structures
-    └── go_init_env.sh     # Go module initialization script
+├── start_redis.sh         # Starts the Redis container
+├── nestjs-server/src/
+│   ├── main.ts            # Entry point
+│   ├── weather/           # Controller and service
+│   ├── redis/             # Redis client
+│   ├── dto/               # Validation of the query
+│   └── test/              # Unit tests
+└── go-server/src/
+    ├── main.go            # Entry point and route
+    ├── service.go         # Cache and external API
+    └── service_test.go    # Unit tests
 ```
 
 ## 🚀 Getting Started
@@ -51,9 +50,9 @@ Weather_API/
 ### 1. Prerequisites
 
 - **Docker** (Required for Redis)
-- **Node.js** (v14 or higher) & **npm**
+- **Node.js** (v20 or higher) & **npm**
 - **Go** (v1.22 or higher)
-- **API Key** from a weather data provider (e.g., [WeatherAPI](https://www.weatherapi.com/))
+- **API Key** from [Visual Crossing](https://www.visualcrossing.com/weather-api)
 
 ### 2. Environment Configuration
 
@@ -66,7 +65,7 @@ cp .env.example .env
 Edit the `.env` file:
 
 ```dotenv
-WEATHER_API_BASE_URL=https://api.weatherapi.com/v1/current.json
+WEATHER_API_BASE_URL=https://weather.visualcrossing.com/VisualCrossingWebServices/rest/services/timeline
 WEATHER_API_KEY=YOUR_API_KEY_HERE
 REDIS_HOST=localhost
 REDIS_PORT=6379
@@ -77,7 +76,7 @@ REDIS_PORT=6379
 Use the included script to launch the Redis container.
 
 ```bash
-./excute_redis.sh
+./start_redis.sh
 ```
 
 > **Note**: Ensure Docker is running before executing the script.
@@ -99,12 +98,7 @@ Server URL: `http://localhost:3000`
 #### 🔵 Option B: Run Go Server (Port: 8080)
 
 ```bash
-cd go-server
-# Initialize Go modules (Run once)
-./go_init_env.sh
-
-# Run the server
-cd src
+cd go-server/src
 go run .
 ```
 
@@ -126,34 +120,38 @@ You can test the API using a web browser, Postman, or curl.
 - **Go Server** (Port 8080):
   [http://localhost:8080/weather?city=London](http://localhost:8080/weather?city=London)
 
-### 2. Example Response (JSON)
+### 2. Response
 
-On a successful request, you will receive a JSON response similar to this:
+Both servers pass on the JSON document of the external API unchanged. Shortened example:
 
 ```json
 {
-  "location": {
-    "name": "London",
-    "country": "United Kingdom",
-    "lat": 51.52,
-    "lon": -0.11
-  },
-  "current": {
-    "temp_c": 15.0,
-    "condition": {
-      "text": "Partly cloudy",
-      "icon": "//cdn.weatherapi.com/weather/64x64/day/116.png"
-    }
-  }
+  "resolvedAddress": "London, England, United Kingdom",
+  "timezone": "Europe/London",
+  "days": [{ "datetime": "2026-01-15", "temp": 7.4, "conditions": "Overcast" }]
 }
 ```
+
+| Status | Meaning |
+| :--- | :--- |
+| 400 | `city` is missing (NestJS also requires 2 to 50 characters) |
+| 500 | The external API did not answer with weather data. Failures are not cached. |
 
 ### 3. Verifying Cache Behavior
 
 Check the server logs (terminal output) to verify caching:
 
-1.  **First Request**: `Cache Miss. Fetching from API...` (Data fetched from external API)
-2.  **Second Request**: `Cache hit for...` (Data fetched from Redis, significantly faster)
+1.  **First Request**: `Cache miss for ...` (Data fetched from external API)
+2.  **Second Request**: `Cache hit for ...` (Data fetched from Redis, significantly faster)
+
+### 4. Unit Tests
+
+The tests need neither Redis nor an API key.
+
+```bash
+cd nestjs-server/src && npm test
+cd go-server && go test ./src
+```
 
 ## 📝 License
 
